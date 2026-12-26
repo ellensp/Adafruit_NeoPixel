@@ -2865,6 +2865,49 @@ if(is800KHz) {
     // ToDo!
   }
 #endif
+#elif defined(TARGET_LPC5528)
+  // NXP LPC5528 (Cortex-M33). Arduino pin numbers are port * 32 + pin.
+  // Each bit is timed against the DWT cycle counter and the pin is driven
+  // through its GPIO byte register, one store per edge.
+  uint8_t *p = pixels, *end = p + numBytes, pix = *p++, mask = 0x80;
+  volatile uint8_t *out = &GPIO->B[pin >> 5][pin & 0x1F];
+  uint32_t top, t0, t1, cyc, start;
+
+  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+
+#if defined(NEO_KHZ400) // 800 KHz check needed only if 400 KHz support enabled
+  if (is800KHz) {
+#endif
+    top = SystemCoreClock / 800000; // 1.25us
+    t0 = SystemCoreClock / 2500000; // 0.4us
+    t1 = SystemCoreClock / 1250000; // 0.8us
+#if defined(NEO_KHZ400)
+  } else {                          // 400 kHz bitstream
+    top = SystemCoreClock / 400000; // 2.5us
+    t0 = SystemCoreClock / 2000000; // 0.5us
+    t1 = SystemCoreClock / 833333;  // 1.2us
+  }
+#endif
+
+  start = DWT->CYCCNT;
+  for (;;) {
+    *out = 1;
+    cyc = (pix & mask) ? t1 : t0;
+    while (DWT->CYCCNT - start < cyc)
+      ;
+    *out = 0;
+    if (!(mask >>= 1)) {
+      if (p >= end)
+        break;
+      pix = *p++;
+      mask = 0x80;
+    }
+    while (DWT->CYCCNT - start < top)
+      ;
+    start += top;
+  }
+
 #elif defined(ARDUINO_ARCH_STM32) || defined(ARDUINO_ARCH_ARDUINO_CORE_STM32)
   uint8_t *p = pixels, *end = p + numBytes, pix = *p++, mask = 0x80;
   uint32_t cyc;
